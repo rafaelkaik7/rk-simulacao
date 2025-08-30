@@ -1,0 +1,123 @@
+import React, { useEffect, useMemo, useState } from "react";
+
+// ============================================================ // RK SIMULAÇÃO — Propriedade intelectual de Rafael Kaik // © 2025 Rafael Kaik. Todos os direitos reservados. // Este aplicativo é uma SIMULAÇÃO educacional. Não é corretora, // não processa dinheiro real e não é conselho financeiro. // ============================================================
+
+// ✅ Como usar (resumo): // - Deposite saldo virtual em "Carteira". // - Compre/venda criptos com preços que variam em tempo real (simulados). // - Transfira valores virtuais para outro usuário (apenas registro local). // - Tudo fica salvo no navegador (localStorage).
+
+const SITE_NAME = "RK SIMULAÇÃO"; // pode trocar para "RAFAEL KAIK SIMULAÇÃO" se desejar const OWNER_NAME = "Rafael Kaik"; // marca de propriedade
+
+// Moedas disponíveis na simulação const INITIAL_ASSETS = [ { symbol: "BTC", name: "Bitcoin" }, { symbol: "ETH", name: "Ethereum" }, { symbol: "SOL", name: "Solana" }, { symbol: "BNB", name: "BNB" }, { symbol: "ADA", name: "Cardano" }, ];
+
+// Preços iniciais aproximados (apenas referência de partida) const INITIAL_PRICES = { BTC: 68000, ETH: 3500, SOL: 160, BNB: 560, ADA: 0.6, };
+
+// Utilidades const formatMoney = (v, currency = "BRL") => new Intl.NumberFormat("pt-BR", { style: "currency", currency, maximumFractionDigits: 2, }).format(v);
+
+const formatNumber = (v, d = 8) => new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: d, }).format(v);
+
+function loadState(key, fallback) { try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch { return fallback; } }
+
+function saveState(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }
+
+// Componente principal export default function App() { const [prices, setPrices] = useState(() => loadState("rk_prices", INITIAL_PRICES)); const [brl, setBrl] = useState(() => loadState("rk_brl", 10000)); const [holdings, setHoldings] = useState(() => loadState( "rk_holdings", INITIAL_ASSETS.reduce((acc, a) => ((acc[a.symbol] = 0), acc), {}) ) ); const [history, setHistory] = useState(() => loadState("rk_history", [])); const [username, setUsername] = useState(() => loadState("rk_username", "Convidado")); const [siteTitle, setSiteTitle] = useState(() => loadState("rk_title", SITE_NAME));
+
+// Atualização de preços: passeio aleatório suave useEffect(() => { const id = setInterval(() => { setPrices((prev) => { const next = { ...prev }; for (const k of Object.keys(next)) { const baseVol = Math.max(0.001, 0.02 * Math.random()); const drift = (Math.random() - 0.5) * baseVol; // -1% a +1% aprox const shock = Math.random() < 0.02 ? (Math.random() - 0.5) * 0.08 : 0; // choques raros let p = next[k] * (1 + drift + shock); p = Math.max(0.0001, p); next[k] = Number(p.toFixed(6)); } saveState("rk_prices", next); return next; }); }, 4000); return () => clearInterval(id); }, []);
+
+// Persistência useEffect(() => saveState("rk_brl", brl), [brl]); useEffect(() => saveState("rk_holdings", holdings), [holdings]); useEffect(() => saveState("rk_history", history), [history]); useEffect(() => saveState("rk_username", username), [username]); useEffect(() => saveState("rk_title", siteTitle), [siteTitle]);
+
+const portfolioValue = useMemo( () => Object.entries(holdings).reduce((sum, [sym, qty]) => sum + (prices[sym] || 0) * qty, 0), [holdings, prices] );
+
+const totalEquity = brl + portfolioValue;
+
+function addHistory(entry) { const e = { id: crypto.randomUUID(), ts: new Date().toISOString(), ...entry }; setHistory((h) => [e, ...h].slice(0, 500)); }
+
+// Ações: comprar, vender, depositar, sacar, transferir function buy(sym, amountBRL) { amountBRL = Number(amountBRL); if (!amountBRL || amountBRL <= 0) return; const price = prices[sym]; const fee = amountBRL * 0.001; // 0,1% taxa fictícia const cost = amountBRL + fee; if (cost > brl) return alert("Saldo BRL insuficiente."); const qty = amountBRL / price; setBrl((v) => v - cost); setHoldings((h) => ({ ...h, [sym]: (h[sym] || 0) + qty })); addHistory({ type: "BUY", sym, price, qty, brl: amountBRL, fee }); }
+
+function sell(sym, qty) { qty = Number(qty); if (!qty || qty <= 0) return; if (qty > (holdings[sym] || 0)) return alert("Quantidade insuficiente."); const price = prices[sym]; const gross = qty * price; const fee = gross * 0.001; const net = gross - fee; setHoldings((h) => ({ ...h, [sym]: h[sym] - qty })); setBrl((v) => v + net); addHistory({ type: "SELL", sym, price, qty, brl: net, fee }); }
+
+function deposit(amount) { amount = Number(amount); if (!amount || amount <= 0) return; setBrl((v) => v + amount); addHistory({ type: "DEPOSIT", brl: amount }); }
+
+function withdraw(amount) { amount = Number(amount); if (!amount || amount <= 0) return; if (amount > brl) return alert("Saldo insuficiente."); setBrl((v) => v - amount); addHistory({ type: "WITHDRAW", brl: amount }); }
+
+function transfer(to, asset, amount) { amount = Number(amount); if (!to || !amount || amount <= 0) return; if (asset === "BRL") { if (amount > brl) return alert("Saldo insuficiente."); setBrl((v) => v - amount); } else { if (amount > (holdings[asset] || 0)) return alert("Quantidade insuficiente."); setHoldings((h) => ({ ...h, [asset]: h[asset] - amount })); } addHistory({ type: "TRANSFER", to, asset, amount }); }
+
+function resetAll() { if (!confirm("Restaurar simulação?")) return; setPrices(INITIAL_PRICES); setBrl(10000); setHoldings(INITIAL_ASSETS.reduce((acc, a) => ((acc[a.symbol] = 0), acc), {})); setHistory([]); }
+
+// Componentes auxiliares const Card = ({ title, children, right }) => ( <div className="bg-white/70 dark:bg-zinc-900/70 backdrop-blur rounded-2xl shadow p-5 border border-zinc-200 dark:border-zinc-800"> <div className="flex items-center justify-between mb-3"> <h2 className="text-lg font-semibold tracking-tight">{title}</h2> {right} </div> {children} </div> );
+
+return ( <div className="min-h-screen bg-gradient-to-br from-zinc-50 to-zinc-100 dark:from-zinc-950 dark:to-black text-zinc-900 dark:text-zinc-100"> <header className="sticky top-0 z-40 border-b border-zinc-200/60 dark:border-zinc-800/60 backdrop-blur bg-white/60 dark:bg-zinc-900/40"> <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-4"> <div className="flex-1"> <input className="text-2xl font-bold bg-transparent outline-none w-full" value={siteTitle} onChange={(e) => setSiteTitle(e.target.value)} title="Altere o título do site (apenas aparência)" /> <p className="text-xs text-zinc-500">Propriedade intelectual: {OWNER_NAME} — © 2025. Todos os direitos reservados.</p> </div> <div className="flex items-center gap-2"> <input className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Seu nome de usuário" /> <button onClick={resetAll} className="px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"> Restaurar </button> </div> </div> </header>
+
+<main className="max-w-6xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+    {/* Resumo */}
+    <Card
+      title="Resumo"
+      right={<span className="text-sm text-zinc-500">Atualiza a cada ~4s</span>}
+    >
+      <div className="grid grid-cols-2 gap-4">
+        <div className="p-4 rounded-xl bg-zinc-100 dark:bg-zinc-800">
+          <div className="text-xs uppercase text-zinc-500">Saldo em BRL</div>
+          <div className="text-2xl font-semibold">{formatMoney(brl)}</div>
+        </div>
+        <div className="p-4 rounded-xl bg-zinc-100 dark:bg-zinc-800">
+          <div className="text-xs uppercase text-zinc-500">Cripto (valor)</div>
+          <div className="text-2xl font-semibold">{formatMoney(portfolioValue)}</div>
+        </div>
+        <div className="p-4 rounded-xl bg-zinc-100 dark:bg-zinc-800 col-span-2">
+          <div className="text-xs uppercase text-zinc-500">Patrimônio total</div>
+          <div className={`text-3xl font-bold ${totalEquity >= 10000 ? "text-emerald-600" : "text-red-500"}`}>{formatMoney(totalEquity)}</div>
+        </div>
+      </div>
+    </Card>
+
+    {/* Carteira */}
+    <Card title="Carteira (BRL)">
+      <Wallet onDeposit={deposit} onWithdraw={withdraw} />
+    </Card>
+
+    {/* Transferências */}
+    <Card title="Transferências (simuladas)">
+      <Transfer assets={["BRL", ...INITIAL_ASSETS.map((a) => a.symbol)]} onTransfer={transfer} />
+    </Card>
+
+    {/* Mercado */}
+    <div className="lg:col-span-2">
+      <Card title="Mercado (preços simulados)">
+        <MarketTable
+          assets={INITIAL_ASSETS}
+          prices={prices}
+          holdings={holdings}
+          onBuy={buy}
+          onSell={sell}
+        />
+      </Card>
+    </div>
+
+    {/* Histórico */}
+    <Card title="Histórico de operações">
+      <HistoryTable history={history} />
+    </Card>
+
+    {/* Aviso legal */}
+    <Card title="Aviso legal">
+      <p className="text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+        {siteTitle} é uma plataforma de <strong>simulação educacional</strong>. Os preços, saldos e operações são fictícios e não representam mercado real. Não há custódia, não há dinheiro real envolvido, e esta aplicação <strong>não é recomendação de investimento</strong>.
+      </p>
+    </Card>
+  </main>
+
+  <footer className="max-w-6xl mx-auto px-4 pb-10 text-xs text-zinc-500">
+    © 2025 {OWNER_NAME}. {siteTitle} — Todos os direitos reservados.
+  </footer>
+</div>
+
+); }
+
+function Wallet({ onDeposit, onWithdraw }) { const [amount, setAmount] = useState(1000); return ( <div className="flex gap-2"> <input type="number" className="flex-1 px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700" value={amount} onChange={(e) => setAmount(e.target.value)} /> <button onClick={() => onDeposit(amount)} className="px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700" > Depositar </button> <button onClick={() => onWithdraw(amount)} className="px-3 py-2 rounded-xl bg-red-600 text-white hover:bg-red-700" > Sacar </button> </div> ); }
+
+function Transfer({ assets, onTransfer }) { const [to, setTo] = useState(""); const [asset, setAsset] = useState(assets[0]); const [amount, setAmount] = useState(0); return ( <div className="grid grid-cols-1 md:grid-cols-4 gap-2"> <input placeholder="Destinatário (apenas texto)" className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700" value={to} onChange={(e) => setTo(e.target.value)} /> <select className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700" value={asset} onChange={(e) => setAsset(e.target.value)} > {assets.map((a) => ( <option key={a} value={a}>{a}</option> ))} </select> <input type="number" placeholder="Quantidade" className="px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700" value={amount} onChange={(e) => setAmount(e.target.value)} /> <button onClick={() => onTransfer(to, asset, amount)} className="px-3 py-2 rounded-xl bg-blue-600 text-white hover:bg-blue-700" > Transferir </button> </div> ); }
+
+function MarketTable({ assets, prices, holdings, onBuy, onSell }) { const [amountBRL, setAmountBRL] = useState(1000); const [sellQty, setSellQty] = useState(0.001); return ( <div className="overflow-x-auto"> <table className="w-full text-sm"> <thead> <tr className="text-left text-zinc-500 border-b border-zinc-200 dark:border-zinc-800"> <th className="py-2">Ativo</th> <th>Preço</th> <th>Posição</th> <th>Comprar (BRL)</th> <th>Vender (qty)</th> <th>Ações</th> </tr> </thead> <tbody> {assets.map((a) => ( <tr key={a.symbol} className="border-b border-zinc-100 dark:border-zinc-800"> <td className="py-2 font-medium">{a.symbol} <span className="text-zinc-500">{a.name}</span></td> <td>{formatMoney(prices[a.symbol] || 0)}</td> <td>{formatNumber(holdings[a.symbol] || 0)}</td> <td> <input type="number" className="w-28 px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700" value={amountBRL} onChange={(e) => setAmountBRL(e.target.value)} /> </td> <td> <input type="number" className="w-28 px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700" value={sellQty} onChange={(e) => setSellQty(e.target.value)} /> </td> <td className="space-x-2"> <button onClick={() => onBuy(a.symbol, amountBRL)} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700" > Comprar </button> <button onClick={() => onSell(a.symbol, sellQty)} className="px-3 py-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700" > Vender </button> </td> </tr> ))} </tbody> </table> </div> ); }
+
+function HistoryTable({ history }) { if (!history.length) { return <p className="text-sm text-zinc-500">Sem operações registradas ainda.</p>; } return ( <div className="overflow-x-auto"> <table className="w-full text-sm"> <thead> <tr className="text-left text-zinc-500 border-b border-zinc-200 dark:border-zinc-800"> <th className="py-2">Quando</th> <th>Tipo</th> <th>Detalhes</th> </tr> </thead> <tbody> {history.map((e) => ( <tr key={e.id} className="border-b border-zinc-100 dark:border-zinc-800"> <td className="py-2">{new Date(e.ts).toLocaleString("pt-BR")}</td> <td> <span className="px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700"> {e.type} </span> </td> <td className="whitespace-pre-wrap"> {renderEvent(e)} </td> </tr> ))} </tbody> </table> </div> ); }
+
+function renderEvent(e) { switch (e.type) { case "BUY": return Comprou ${formatNumber(e.qty)} ${e.sym} por ${formatMoney(e.brl)} (taxa ${formatMoney(e.fee)}). Preço: ${formatMoney(e.price)}; case "SELL": return Vendeu ${formatNumber(e.qty)} ${e.sym} e recebeu ${formatMoney(e.brl)} líquido (taxa ${formatMoney(e.fee)}). Preço: ${formatMoney(e.price)}; case "DEPOSIT": return Depósito de ${formatMoney(e.brl)}; case "WITHDRAW": return Saque de ${formatMoney(e.brl)}; case "TRANSFER": return Transferiu ${e.asset} ${formatNumber(e.amount)} para ${e.to}; default: return JSON.stringify(e); } }
+
